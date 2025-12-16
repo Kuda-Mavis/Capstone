@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Agent Simulation</title>
+    <link rel="stylesheet" href="Style.css" />
+  </head>
+
+  <body>
+    <section class="agents-section">
+      <!-- Instructions -->
+      <div class="instructions-box">
+        <h2>Simulation Guide</h2>
+        <ol>
+          <li>
+            Click the <strong>Agent Profiles</strong> button to view the
+            complete list of available agents.
+          </li>
+          <li>
+            Drag (or tap on mobile) any two agents into the
+            <strong>Simulation Area</strong>.
+          </li>
+          <li>
+            Once Alice and Bob are in the area, the
+            <strong>Simulate</strong> button activates.
+          </li>
+          <li>Click <strong>Simulate</strong> to start the simulation.</li>
+        </ol>
+      </div>
+
+      <!-- Agent toggle -->
+      <input type="checkbox" id="toggle-agents" hidden />
+      <label for="toggle-agents" class="agents-btn">Agent Profiles</label>
+
+      <!-- Agent Cards -->
+      <div class="agent-grid">
+        <div class="agent-card" draggable="true">
+          <div class="agent-name">Alice</div>
+          <div class="role">Initiator</div>
+        </div>
+        <div class="agent-card" draggable="true">
+          <div class="agent-name">Bob</div>
+          <div class="role">Responder</div>
+        </div>
+        <div class="agent-card" draggable="true">
+          <div class="role">Trusted Authority</div>
+          <div class="agent-name">Server</div>
+        </div>
+        <div class="agent-card" draggable="true">
+          <div class="agent-name">Eve</div>
+          <div class="role">Attacker</div>
+        </div>
+      </div>
+
+      <!-- Buttons -->
+      <button class="agents-btn" id="simulate-btn" disabled>Simulate</button>
+      <button class="agents-btn" id="undo-btn" style="display: none">
+        Undo
+      </button>
+
+      <!-- Action Buttons -->
+      <div id="action-buttons" style="display: none">
+        <button class="agents-btn">Pair</button>
+        <button class="agents-btn">Unpair</button>
+        <button class="agents-btn">Encrypt</button>
+        <button class="agents-btn">Decrypt</button>
+      </div>
+
+      <!-- Simulation Area -->
+      <div class="simulation-area" id="simulation-area">
+        <h3>Simulation Area</h3>
+        <p class="drop-message" id="drop-message">
+          Drag or tap agents to begin simulation.
+        </p>
+        <div class="agent-name-list" id="agent-name-list"></div>
+        <div id="visual-simulation" class="visual-simulation"></div>
+      </div>
+    </section>
+
+    <!-- Unified JavaScript -->
+    <script>
+      document.addEventListener("DOMContentLoaded", () => {
+        // Elements
+        const simulationArea = document.getElementById("simulation-area");
+        const nameList = document.getElementById("agent-name-list");
+        const undoBtn = document.getElementById("undo-btn");
+        const simulateBtn = document.getElementById("simulate-btn");
+        const actionButtons = document.getElementById("action-buttons");
+        const dropMessage = document.getElementById("drop-message");
+        const visualSim = document.getElementById("visual-simulation");
+        const agentCards = document.querySelectorAll(".agent-card");
+
+        // Detect mobile screen (tap mode)
+        const isPhone = window.matchMedia("(max-width: 900px)").matches;
+
+        let draggedAgent = null;
+        let droppedAgents = [];
+        let isRunning = false;
+        let runningAction = "";
+
+        // ----------------------------------------------
+        // DRAG & DROP (Desktop / Tablet) + TAP MODE (Mobile)
+        // ----------------------------------------------
+        agentCards.forEach((card) => {
+          const name = card.querySelector(".agent-name").textContent.trim();
+
+          if (!isPhone) {
+            // Desktop/tablet drag mode
+            card.addEventListener("dragstart", (e) => {
+              draggedAgent = card;
+              try {
+                e.dataTransfer.setData("text/plain", "");
+              } catch (err) {}
+            });
+            card.addEventListener("dragend", () => (draggedAgent = null));
+          } else {
+            // Mobile: disable dragging
+            card.draggable = false;
+
+            // Mobile TAP TO ADD
+            card.addEventListener("click", () => {
+              if (!droppedAgents.includes(name)) {
+                droppedAgents.push(name);
+                displaySentence(name);
+              }
+              dropMessage.style.display = "none";
+              undoBtn.style.display = "inline-block";
+              updateSimulateButton();
+            });
+          }
+        });
+
+        // Prevent dragover on mobile
+        simulationArea.addEventListener("dragover", (e) => {
+          if (!isPhone) e.preventDefault();
+        });
+
+        simulationArea.addEventListener("drop", (e) => {
+          if (isPhone) return;
+          e.preventDefault();
+          if (!draggedAgent) return;
+
+          const name = draggedAgent
+            .querySelector(".agent-name")
+            .textContent.trim();
+
+          if (!droppedAgents.includes(name)) {
+            droppedAgents.push(name);
+            displaySentence(name);
+          }
+
+          dropMessage.style.display = "none";
+          undoBtn.style.display = "inline-block";
+          updateSimulateButton();
+        });
+
+        // ----------------------------------------------
+        // UNDO
+        // ----------------------------------------------
+        undoBtn.addEventListener("click", () => {
+          if (!droppedAgents.length) return;
+          droppedAgents.pop();
+          updateSentences();
+          updateSimulateButton();
+
+          if (!droppedAgents.length) {
+            dropMessage.style.display = "block";
+            undoBtn.style.display = "none";
+          }
+        });
+
+        // ----------------------------------------------
+        // SIMULATE
+        // ----------------------------------------------
+        simulateBtn.addEventListener("click", () => {
+          if (droppedAgents.length >= 2) {
+            actionButtons.style.display = "block";
+            const agentList = droppedAgents.join(" and ");
+            nameList.innerHTML = `<p><strong>Simulation is happening between ${agentList}.</strong></p>`;
+          }
+        });
+
+        // ----------------------------------------------
+        // ACTION BUTTON HANDLER (Pair/Unpair/Encrypt/Decrypt)
+        // ----------------------------------------------
+        actionButtons.addEventListener("click", (e) => {
+          const btn = e.target;
+          if (!btn.classList.contains("agents-btn")) return;
+
+          const agentsText = nameList.textContent || droppedAgents.join(" ");
+          const hasAlice = agentsText.includes("Alice");
+          const hasBob = agentsText.includes("Bob");
+          const hasServer = agentsText.includes("Server");
+          const hasEve = agentsText.includes("Eve");
+
+          const pairBtn = actionButtons.querySelector("button:nth-child(1)");
+          const unpairBtn = actionButtons.querySelector("button:nth-child(2)");
+          const encryptBtn = actionButtons.querySelector("button:nth-child(3)");
+          const decryptBtn = actionButtons.querySelector("button:nth-child(4)");
+
+          if (isRunning) {
+            showBusyToast(runningAction);
+            return;
+          }
+
+          // ----------------------------------------------
+          // PAIR
+          // ----------------------------------------------
+          if (btn.textContent.trim() === "Pair" && hasAlice && hasBob) {
+            isRunning = true;
+            runningAction = "Pair";
+            toggleButtonGroups("pairing");
+
+            visualSim.innerHTML = `
+              <div class="agent-circle alice">Alice</div>
+              <div class="agent-circle bob">Bob</div>
+              <div class="dotted-line"></div>
+              ${
+                hasServer ? `<div class="agent-circle server">Server</div>` : ""
+              }
+              ${hasEve ? `<div class="agent-circle eve">Eve</div>` : ""}
+              <div class="exchange-text">key exchange in progress...</div>
+            `;
+
+            visualSim.classList.toggle("has-eve", hasEve);
+
+            requestAnimationFrame(() => {
+              visualSim.querySelector(".exchange-text")?.classList.add("show");
+            });
+
+            setTimeout(() => {
+              const exchange = visualSim.querySelector(".exchange-text");
+              if (!exchange) return;
+
+              if (hasEve) {
+                exchange.innerHTML = `
+                  Eve has intercepted the message!<br>
+                  The connection has been compromised!
+                `;
+                exchange.style.color = "#d9534f";
+              } else if (hasServer) {
+                exchange.innerHTML = `
+                  Server facilitated secure key: <strong>K<sub>AB</sub></strong><br>
+                  Secure channel established via trusted authority.
+                `;
+                exchange.style.color = "#28a745";
+              } else {
+                exchange.innerHTML = `
+                  Direct shared key established: <strong>K<sub>AB</sub></strong><br>
+                  Moderate security (no server).
+                `;
+                exchange.style.color = "#0072b2";
+              }
+            }, 1200);
+
+            setTimeout(() => {
+              isRunning = false;
+              runningAction = "";
+              toggleButtonGroups();
+            }, 1800);
+
+            return;
+          }
+
+          // ----------------------------------------------
+          // UNPAIR
+          // ----------------------------------------------
+          if (btn.textContent.trim() === "Unpair") {
+            const confirmUnpair = confirm("End this session?");
+            if (!confirmUnpair) return;
+
+            visualSim.innerHTML = "";
+            visualSim.classList.remove("has-eve");
+
+            nameList.innerHTML = "";
+            droppedAgents.forEach((agent) => {
+              const p = document.createElement("p");
+              p.textContent = `${agent} has been added to the simulation area.`;
+              nameList.appendChild(p);
+            });
+
+            actionButtons.style.display = "none";
+            simulateBtn.disabled = false;
+            dropMessage.style.display = "none";
+            return;
+          }
+
+          // ----------------------------------------------
+          // ENCRYPT
+          // ----------------------------------------------
+          if (btn.textContent.trim() === "Encrypt" && hasAlice && hasBob) {
+            isRunning = true;
+            runningAction = "Encryption";
+            toggleButtonGroups("encrypting");
+
+            visualSim.innerHTML = `
+              <div class="agent-circle alice">Alice</div>
+              <div class="agent-circle bob">Bob</div>
+              <div class="dotted-line"></div>
+              ${
+                hasServer ? `<div class="agent-circle server">Server</div>` : ""
+              }
+              ${hasEve ? `<div class="agent-circle eve">Eve</div>` : ""}
+              <div class="exchange-text"> Encryption process initiated...</div>
+            `;
+
+            requestAnimationFrame(() => {
+              visualSim.querySelector(".exchange-text")?.classList.add("show");
+            });
+
+            setTimeout(() => {
+              visualSim.insertAdjacentHTML(
+                "beforeend",
+                `<div class="message-fly alice-to-bob"> Encrypting message →</div>`
+              );
+            }, 800);
+
+            setTimeout(() => {
+              const exchange = visualSim.querySelector(".exchange-text");
+
+              if (hasEve) {
+                exchange.innerHTML = `
+                  Eve attempted to decrypt the ciphertext!<br>
+                  Attack detected — data protected.
+                `;
+                exchange.style.color = "#d9534f";
+              } else if (hasServer) {
+                exchange.innerHTML = `
+                  Secure encryption verified by Server.<br>
+                  Ciphertext delivered to Bob.
+                `;
+                exchange.style.color = "#28a745";
+              } else {
+                exchange.innerHTML = `
+                  Message encrypted and sent directly.<br>
+                  End-to-end confidentiality maintained.
+                `;
+                exchange.style.color = "#0072b2";
+              }
+            }, 1600);
+
+            setTimeout(() => {
+              isRunning = false;
+              runningAction = "";
+              toggleButtonGroups();
+            }, 2400);
+
+            return;
+          }
+
+          // ----------------------------------------------
+          // DECRYPT
+          // ----------------------------------------------
+          if (btn.textContent.trim() === "Decrypt" && hasAlice && hasBob) {
+            isRunning = true;
+            runningAction = "Decryption";
+            toggleButtonGroups("encrypting");
+
+            visualSim.innerHTML = `
+              <div class="agent-circle alice">Alice</div>
+              <div class="agent-circle bob">Bob</div>
+              <div class="dotted-line"></div>
+              ${
+                hasServer ? `<div class="agent-circle server">Server</div>` : ""
+              }
+              ${hasEve ? `<div class="agent-circle eve">Eve</div>` : ""}
+              <div class="exchange-text"> Decryption process initiated...</div>
+            `;
+
+            requestAnimationFrame(() => {
+              visualSim.querySelector(".exchange-text")?.classList.add("show");
+            });
+
+            setTimeout(() => {
+              visualSim.insertAdjacentHTML(
+                "beforeend",
+                `<div class="message-fly bob-to-alice">← Decrypting message...</div>`
+              );
+            }, 800);
+
+            setTimeout(() => {
+              const exchange = visualSim.querySelector(".exchange-text");
+
+              if (hasEve) {
+                exchange.innerHTML = `
+                  Eve attempted to modify the ciphertext!<br>
+                  Integrity check failed — compromised.
+                `;
+                exchange.style.color = "#d9534f";
+              } else if (hasServer) {
+                exchange.innerHTML = `
+                  Secure decryption verified by Server.<br>
+                  Plaintext restored to Alice.
+                `;
+                exchange.style.color = "#28a745";
+              } else {
+                exchange.innerHTML = `
+                  Message decrypted successfully.<br>
+                  End-to-end confidentiality confirmed.
+                `;
+                exchange.style.color = "#0072b2";
+              }
+            }, 1600);
+
+            setTimeout(() => {
+              isRunning = false;
+              runningAction = "";
+              toggleButtonGroups();
+            }, 2400);
+
+            return;
+          }
+        });
+
+        // ----------------------------------------------
+        // Helper Functions
+        // ----------------------------------------------
+        function toggleButtonGroups(mode) {
+          const pairBtn = actionButtons.querySelector("button:nth-child(1)");
+          const unpairBtn = actionButtons.querySelector("button:nth-child(2)");
+          const encryptBtn = actionButtons.querySelector("button:nth-child(3)");
+          const decryptBtn = actionButtons.querySelector("button:nth-child(4)");
+
+          const groupPair = [pairBtn, unpairBtn];
+          const groupEncrypt = [encryptBtn, decryptBtn];
+
+          if (mode === "pairing") {
+            groupEncrypt.forEach((b) => (b.disabled = true));
+            groupPair.forEach((b) => (b.disabled = false));
+          } else if (mode === "encrypting") {
+            groupPair.forEach((b) => (b.disabled = true));
+            groupEncrypt.forEach((b) => (b.disabled = false));
+          } else {
+            [...groupPair, ...groupEncrypt].forEach(
+              (b) => (b.disabled = false)
+            );
+          }
+        }
+
+        function showBusyToast(actionName) {
+          const existing = visualSim.querySelector(".busy-message");
+          if (existing) existing.remove();
+
+          const msg = document.createElement("div");
+          msg.className = "busy-message";
+          msg.textContent = `Oops, ${actionName} is happening right now.`;
+
+          visualSim.appendChild(msg);
+
+          setTimeout(() => {
+            msg.classList.add("hide");
+            setTimeout(() => msg.remove(), 300);
+          }, 1200);
+        }
+
+        function displaySentence(name) {
+          const p = document.createElement("p");
+          p.textContent = `${name} has been added to the simulation area.`;
+          nameList.appendChild(p);
+        }
+
+        function updateSentences() {
+          nameList.innerHTML = "";
+          droppedAgents.forEach((agent) => {
+            const p = document.createElement("p");
+            p.textContent = `${agent} has been added to the simulation area.`;
+            nameList.appendChild(p);
+          });
+          dropMessage.style.display = droppedAgents.length ? "none" : "block";
+        }
+
+        function updateSimulateButton() {
+          simulateBtn.disabled = !(
+            droppedAgents.includes("Alice") && droppedAgents.includes("Bob")
+          );
+        }
+      });
+    </script>
+  </body>
+</html>
